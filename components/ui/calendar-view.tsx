@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { ChevronLeft, ChevronRight, X, Calendar as CalendarIcon, Clock, MapPin } from 'lucide-react';
 import { EventItem } from '../../types';
 import { cn } from '../../lib/utils';
+import { parseLocalDate, formatTime12h } from '../../lib/eventThemes';
 
 
 interface CalendarViewProps {
@@ -38,25 +39,28 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ events, onEventClick
 
   const monthName = currentDate.toLocaleString('default', { month: 'long' });
 
-  // Get events for a specific date
-  const eventsForDate = (day: number) => {
-    return events.filter(e => {
-        try {
-            const eventDate = new Date(e.date);
-            return eventDate.getDate() === day &&
-                   eventDate.getMonth() === month &&
-                   eventDate.getFullYear() === year;
-        } catch {
-            return false;
-        }
-    });
-  };
+  const eventsByDay = useMemo(() => {
+    const map = new Map<number, EventItem[]>();
+    for (const e of events) {
+      const eventDate = parseLocalDate(e.date);
+      if (!eventDate) continue;
+      if (eventDate.getMonth() === month && eventDate.getFullYear() === year) {
+        const day = eventDate.getDate();
+        const existing = map.get(day);
+        if (existing) existing.push(e);
+        else map.set(day, [e]);
+      }
+    }
+    return map;
+  }, [events, month, year]);
+
+  const eventsForDate = (day: number) => eventsByDay.get(day) || [];
 
   const selectedDateEvents = selectedDate ? eventsForDate(selectedDate.getDate()) : [];
 
   const days = [];
   for (let i = 0; i < firstDay; i++) {
-    days.push(<div key={`empty-${i}`} className="h-24 sm:h-28 border border-white/5 bg-transparent" />);
+    days.push(<div key={`empty-${i}`} className="h-20 sm:h-28 border border-white/5 bg-transparent" />);
   }
 
   for (let i = 1; i <= daysInMonth; i++) {
@@ -67,6 +71,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ events, onEventClick
     days.push(
       <button
         key={`day-${i}`}
+        type="button"
+        disabled={!hasEvents}
+        aria-label={`${monthName} ${i}, ${year}${hasEvents ? `, ${dayEvents.length} event${dayEvents.length > 1 ? 's' : ''}` : ''}`}
+        aria-pressed={hasEvents ? isSelected : undefined}
         onClick={() => {
             if (hasEvents) {
                 setSelectedDate(new Date(year, month, i));
@@ -75,14 +83,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ events, onEventClick
             }
         }}
         className={cn(
-          "relative h-24 sm:h-28 border border-white/5 p-2 transition-all duration-300 flex flex-col items-start justify-start group hover:bg-white/[0.02]",
+          "relative h-20 sm:h-28 border border-white/5 p-1.5 sm:p-2 transition-all duration-300 flex flex-col items-start justify-start group hover:bg-white/[0.02]",
           hasEvents ? "cursor-pointer" : "cursor-default",
-          isSelected ? "bg-indigo-500/10 border-indigo-500/30" : "bg-[#0B0F19]/50"
+          isSelected ? "bg-rose-500/15 border-rose-500/40" : "bg-background/50"
         )}
       >
         <span className={cn(
-          "text-sm font-medium w-7 h-7 flex items-center justify-center rounded-full mb-1 transition-colors",
-          isSelected ? "bg-indigo-500 text-white" : "text-slate-400 group-hover:text-slate-200",
+          "text-xs sm:text-sm font-medium w-7 h-7 flex items-center justify-center rounded-full mb-1 transition-colors",
+          isSelected ? "bg-rose-500 text-white" : "text-slate-400 group-hover:text-slate-200",
           hasEvents && !isSelected ? "text-white" : ""
         )}>
           {i}
@@ -91,12 +99,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ events, onEventClick
         {/* Indicators for events */}
         <div className="flex flex-col gap-1 w-full mt-1 overflow-hidden">
           {dayEvents.slice(0, 2).map((e, idx) => (
-            <div key={idx} className="w-full text-left truncate text-[10px] sm:text-xs rounded-md px-1.5 py-0.5 bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+            <div key={idx} className="w-full text-left truncate text-[10px] sm:text-xs rounded-md px-1.5 py-0.5 bg-rose-500/20 text-rose-200 border border-rose-500/30">
               {e.title}
             </div>
           ))}
           {dayEvents.length > 2 && (
-            <div className="text-[10px] text-slate-500 pl-1 w-full text-left mt-0.5">
+            <div className="text-[10px] text-slate-400 pl-1 w-full text-left mt-0.5">
               +{dayEvents.length - 2} more
             </div>
           )}
@@ -104,33 +112,23 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ events, onEventClick
 
         {/* Selected date glow */}
         {isSelected && (
-             <div className="absolute inset-0 bg-indigo-500/5 blur-xl -z-10 pointer-events-none" />
+             <div className="absolute inset-0 bg-rose-500/5 blur-xl -z-10 pointer-events-none" />
         )}
       </button>
     );
   }
 
-  const formatTime = (timeStr: string) => {
-    try {
-        const [h, m] = timeStr.split(':').map(Number);
-        const ampm = h >= 12 ? 'PM' : 'AM';
-        const hour12 = h % 12 || 12;
-        return `${hour12}:${String(m).padStart(2, '0')} ${ampm}`;
-    } catch {
-        return timeStr;
-    }
-  };
+  const formatTime = (timeStr: string) => formatTime12h(timeStr);
 
   return (
     <div className="flex flex-col xl:flex-row gap-6 w-full max-w-7xl mx-auto items-start">
         {/* Calendar Grid Section */}
-        <div className="flex-1 w-full rounded-3xl overflow-hidden border border-white/10"
-             style={{ background: 'rgba(17,24,39,0.5)', backdropFilter: 'blur(16px)', boxShadow: '0 8px 32px rgba(0,0,0,0.4)' }}>
+        <div className="flex-1 w-full rounded-3xl overflow-hidden border border-white/10 bg-card/90 shadow-2xl">
             
             {/* Header */}
-            <div className="flex items-center justify-between p-6 border-b border-white/10 bg-white/[0.02]">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-6 border-b border-white/10 bg-white/[0.02]">
                 <div className="flex items-center gap-3">
-                     <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white shadow-[0_0_20px_rgba(99,102,241,0.3)]">
+                     <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-rose-500 to-amber-500 flex items-center justify-center text-white shadow-lg shadow-rose-500/25">
                         <CalendarIcon size={20} />
                      </div>
                      <div>
@@ -139,10 +137,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ events, onEventClick
                      </div>
                 </div>
                 <div className="flex items-center gap-2">
-                    <button onClick={prevMonth} className="p-2 rounded-xl border border-white/10 text-slate-400 hover:text-white hover:bg-white/5 transition-all">
+                    <button type="button" onClick={prevMonth} aria-label="Previous month" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-xl border border-white/10 text-slate-400 hover:text-white hover:bg-white/5 transition-all cursor-pointer">
                         <ChevronLeft size={20} />
                     </button>
-                    <button onClick={nextMonth} className="p-2 rounded-xl border border-white/10 text-slate-400 hover:text-white hover:bg-white/5 transition-all">
+                    <button type="button" onClick={nextMonth} aria-label="Next month" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-xl border border-white/10 text-slate-400 hover:text-white hover:bg-white/5 transition-all cursor-pointer">
                         <ChevronRight size={20} />
                     </button>
                 </div>
@@ -164,60 +162,58 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ events, onEventClick
         </div>
 
         {/* Side Panel for Selected Date Events */}
-        <div className={cn(
-            "w-full xl:w-[400px] shrink-0 transition-all duration-500 overflow-hidden",
-            selectedDate ? "opacity-100 max-h-[1000px] xl:max-w-[400px]" : "opacity-0 max-h-0 xl:max-h-[1000px] xl:max-w-0"
-        )}>
-           <div className="rounded-3xl border border-white/10 p-6 h-full min-h-[500px]"
-                style={{ background: 'linear-gradient(180deg, rgba(17,24,39,0.8) 0%, rgba(11,15,25,0.95) 100%)', backdropFilter: 'blur(16px)' }}>
-                {selectedDate && (
+        {selectedDate && (
+        <div className="w-full xl:w-[400px] shrink-0 transition-all duration-300">
+           <div className="rounded-3xl border border-white/10 p-6 bg-card/95">
                     <div className="h-full flex flex-col">
                         <div className="flex items-center justify-between mb-8 pb-4 border-b border-white/10">
                             <div>
                                 <h3 className="text-lg font-semibold text-white">
                                     {selectedDate.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}
                                 </h3>
-                                <p className="text-indigo-400 text-sm">{selectedDateEvents.length} Event{selectedDateEvents.length !== 1 ? 's' : ''}</p>
+                                <p className="text-amber-400 text-sm">{selectedDateEvents.length} Event{selectedDateEvents.length !== 1 ? 's' : ''}</p>
                             </div>
-                            <button onClick={() => setSelectedDate(null)} className="p-2 rounded-full hover:bg-white/10 text-slate-400 hover:text-white transition-colors">
+                            <button type="button" onClick={() => setSelectedDate(null)} aria-label="Close day schedule" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-full hover:bg-white/10 text-slate-400 hover:text-white transition-colors cursor-pointer">
                                 <X size={20} />
                             </button>
                         </div>
 
                         <div className="flex-1 overflow-y-auto space-y-4 pr-2" style={{ scrollbarWidth: 'thin', scrollbarColor: 'rgba(255,255,255,0.2) transparent' }}>
                             {selectedDateEvents.map((event) => (
-                                <div key={event.id} 
+                                <button
+                                     type="button"
+                                     key={event.id} 
                                      onClick={() => onEventClick?.(event.id)}
-                                     className="group relative rounded-2xl p-4 border border-white/10 bg-white/[0.02] hover:bg-white/[0.04] transition-all duration-300 cursor-pointer overflow-hidden">
-                                    <div className="absolute top-0 left-0 w-1 h-full bg-gradient-to-b from-indigo-500 to-purple-500 opacity-50 group-hover:opacity-100 transition-opacity" />
+                                     className="w-full text-left group relative rounded-2xl p-4 border border-white/10 bg-white/[0.02] hover:bg-white/[0.04] transition-all duration-300 cursor-pointer overflow-hidden">
+                                    <span className="block absolute top-0 left-0 w-1 h-full bg-gradient-to-b from-rose-500 to-amber-500 opacity-50 group-hover:opacity-100 transition-opacity" aria-hidden="true" />
                                     
-                                    <h4 className="text-white font-medium mb-2 group-hover:text-indigo-300 transition-colors line-clamp-2">{event.title}</h4>
+                                    <span className="block text-white font-medium mb-2 group-hover:text-amber-300 transition-colors line-clamp-2">{event.title}</span>
                                     
-                                    <div className="space-y-2 mt-3">
-                                        <div className="flex items-center gap-2 text-xs text-slate-400">
-                                            <Clock size={12} className="text-indigo-400" />
+                                    <span className="block space-y-2 mt-3">
+                                        <span className="flex items-center gap-2 text-xs text-slate-400">
+                                            <Clock size={12} className="text-amber-400" aria-hidden="true" />
                                             <span>{formatTime(event.time)}</span>
-                                        </div>
-                                        <div className="flex items-center gap-2 text-xs text-slate-400">
-                                            <MapPin size={12} className="text-purple-400" />
+                                        </span>
+                                        <span className="flex items-center gap-2 text-xs text-slate-400">
+                                            <MapPin size={12} className="text-rose-400" aria-hidden="true" />
                                             <span className="truncate">{event.location}</span>
-                                        </div>
-                                    </div>
+                                        </span>
+                                    </span>
 
                                     {/* Action button mock */}
-                                    <div className="mt-4 pt-4 border-t border-white/5 flex items-center justify-between">
-                                        <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">{event.category}</span>
-                                        <div className="flex items-center gap-1 text-xs text-indigo-400 font-medium opacity-0 group-hover:opacity-100 transition-opacity translate-x-2 group-hover:translate-x-0 duration-300">
-                                            View details <ChevronRight size={14} />
-                                        </div>
-                                    </div>
-                                </div>
+                                    <span className="mt-4 pt-4 border-t border-white/5 flex items-center justify-between">
+                                        <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">{event.category}</span>
+                                        <span className="flex items-center gap-1 text-xs text-amber-400 font-medium opacity-0 group-hover:opacity-100 transition-opacity translate-x-2 group-hover:translate-x-0 duration-300">
+                                            View details <ChevronRight size={14} aria-hidden="true" />
+                                        </span>
+                                    </span>
+                                </button>
                             ))}
                         </div>
                     </div>
-                )}
            </div>
         </div>
+        )}
     </div>
   );
 };

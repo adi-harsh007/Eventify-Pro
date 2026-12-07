@@ -5,11 +5,11 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const buttonVariants = cva(
-    "inline-flex items-center justify-center whitespace-nowrap rounded-[12px] text-sm font-medium ring-offset-background transition-all hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 disabled:transform-none disabled:hover:-translate-y-0",
+    "inline-flex items-center justify-center whitespace-nowrap rounded-[12px] text-sm font-medium ring-offset-background transition-all hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 disabled:transform-none disabled:hover:-translate-y-0",
     {
         variants: {
             variant: {
-                default: "bg-[#3B82F6] text-white shadow-[0_0_20px_rgba(99,102,241,0.4)] hover:-translate-y-1 hover:bg-blue-600",
+                default: "bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-lg shadow-rose-500/20 hover:opacity-95",
                 destructive:
                     "bg-destructive text-destructive-foreground hover:bg-destructive/90",
                 outline:
@@ -20,10 +20,10 @@ const buttonVariants = cva(
                 link: "text-primary underline-offset-4 hover:underline",
             },
             size: {
-                default: "h-10 px-4 py-2",
-                sm: "h-9 rounded-[10px] px-3",
-                lg: "h-11 rounded-[14px] px-8",
-                icon: "h-10 w-10",
+                default: "min-h-[44px] px-4 py-2",
+                sm: "min-h-[44px] rounded-[10px] px-3",
+                lg: "min-h-[44px] rounded-[14px] px-8",
+                icon: "min-h-[44px] min-w-[44px]",
             },
         },
         defaultVariants: {

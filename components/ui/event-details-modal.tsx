@@ -1,10 +1,11 @@
 import * as React from 'react';
-import { createPortal } from 'react-dom';
 import { X, CalendarDays, Clock, MapPin, Users, Building, Tag, ShieldCheck, MessageSquare, Star, Send } from 'lucide-react';
 import { EventItem } from '../../types';
 import { cn } from '../../lib/utils';
 import { Button } from './button';
 import { ConfirmModal } from './confirm-modal';
+import { Modal } from './modal';
+import { parseLocalDate, formatTime12h, getEventTheme, isEventPast } from '../../lib/eventThemes';
 import { apiGetEventFeedback, apiSubmitEventFeedback } from '../../apiService';
 
 interface EventDetailsModalProps {
@@ -34,6 +35,7 @@ export function EventDetailsModal({
     const [comment, setComment] = React.useState('');
     const [errorMessage, setErrorMessage] = React.useState('');
     const [successMessage, setSuccessMessage] = React.useState('');
+    const [feedbackError, setFeedbackError] = React.useState(false);
 
     const currentUser = React.useMemo(() => {
         try {
@@ -44,29 +46,34 @@ export function EventDetailsModal({
         }
     }, [isOpen]);
 
+    const loadFeedbacks = React.useCallback((eventId: number) => {
+        setIsLoadingFeedbacks(true);
+        setFeedbackError(false);
+        apiGetEventFeedback(eventId)
+            .then((data) => {
+                if (data?.feedbacks) {
+                    setFeedbacks(data.feedbacks);
+                }
+            })
+            .catch((err) => {
+                console.error("Failed to load event feedbacks:", err);
+                setFeedbackError(true);
+            })
+            .finally(() => {
+                setIsLoadingFeedbacks(false);
+            });
+    }, []);
+
     React.useEffect(() => {
         if (isOpen && event?.id) {
             setFeedbacks([]);
-            setIsLoadingFeedbacks(true);
             setSuccessMessage('');
             setErrorMessage('');
             setRating(5);
             setComment('');
-            
-            apiGetEventFeedback(event.id)
-                .then((data) => {
-                    if (data?.feedbacks) {
-                        setFeedbacks(data.feedbacks);
-                    }
-                })
-                .catch((err) => {
-                    console.error("Failed to load event feedbacks:", err);
-                })
-                .finally(() => {
-                    setIsLoadingFeedbacks(false);
-                });
+            loadFeedbacks(event.id);
         }
-    }, [isOpen, event?.id]);
+    }, [isOpen, event?.id, loadFeedbacks]);
 
     const handleFeedbackSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -94,7 +101,12 @@ export function EventDetailsModal({
     };
 
     const hasAlreadyReviewed = React.useMemo(() => {
-        return feedbacks.some(f => f.user_name === currentUser?.name);
+        if (!currentUser) return false;
+        return feedbacks.some(f =>
+            typeof f.user_id === 'number' && typeof currentUser.id === 'number'
+                ? f.user_id === currentUser.id
+                : f.user_name === currentUser.name
+        );
     }, [feedbacks, currentUser]);
 
     const averageRating = React.useMemo(() => {
@@ -105,114 +117,101 @@ export function EventDetailsModal({
 
     const hasEventEnded = React.useMemo(() => {
         if (!event?.date) return false;
-        try {
-            // First parse it to get the local date representation so it matches the UI
-            const d = new Date(event.date);
-            const yyyy = d.getFullYear();
-            const mm = String(d.getMonth() + 1).padStart(2, '0');
-            const dd = String(d.getDate()).padStart(2, '0');
-            const localDateStr = `${yyyy}-${mm}-${dd}`;
-            
-            // Ensure time is in HH:mm:00 format
-            const [h, m] = event.time.split(':').map(Number);
-            const formattedTime = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`;
-            
-            const eventDateTime = new Date(`${localDateStr}T${formattedTime}`);
-            return eventDateTime <= new Date();
-        } catch {
-            return false;
-        }
+        return isEventPast(event.date, event.time);
     }, [event?.date, event?.time]);
 
     if (!isOpen) return null;
 
     const isSoldOut = event.registered_count >= event.capacity;
 
-    const formatEventDateTime = (dateStr: string, timeStr: string) => {
-        try {
-            const d = new Date(dateStr);
-            const formattedDate = d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-            const [h, m] = timeStr.split(':').map(Number);
-            const ampm = h >= 12 ? 'PM' : 'AM';
-            const hour12 = h % 12 || 12;
-            const formattedTime = `${hour12}:${String(m).padStart(2, '0')} ${ampm}`;
-            return { date: formattedDate, time: formattedTime };
-        } catch {
-            return { date: dateStr, time: timeStr };
-        }
+    const formatModalDateTime = (dateStr: string, timeStr: string) => {
+        const d = parseLocalDate(dateStr);
+        if (!d) return { date: dateStr, time: timeStr };
+        const formattedDate = d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+        return { date: formattedDate, time: formatTime12h(timeStr) };
     };
 
-    const { date: formattedDate, time: formattedTime } = formatEventDateTime(event.date, event.time);
+    const { date: formattedDate, time: formattedTime } = formatModalDateTime(event.date, event.time);
 
-    return createPortal(
-        <div className="fixed inset-0 z-[100] flex items-center justify-center sm:p-4">
-            {/* Backdrop */}
-            <div
-                className="absolute inset-0 bg-black/80 backdrop-blur-sm animate-in fade-in duration-300"
-                onClick={onClose}
-            />
-
-            {/* Modal Container */}
-            <div
-                className={cn(
-                    "relative w-full h-full sm:h-[auto] sm:max-h-[90vh] sm:max-w-4xl bg-[#0B0F19] sm:rounded-3xl overflow-hidden flex flex-col",
-                    "animate-in slide-in-from-bottom-8 sm:slide-in-from-bottom-4 zoom-in-95 duration-500 shadow-2xl border border-white/10"
-                )}
+    return (
+        <>
+            <Modal
+                isOpen={isOpen}
+                onClose={onClose}
+                ariaLabel={event.title}
+                className="sm:max-w-4xl bg-card border-white/10 overflow-y-auto flex flex-col p-0"
             >
                 {/* Close Button */}
                 <button
+                    type="button"
                     onClick={onClose}
-                    className="absolute top-4 right-4 z-20 p-2 bg-black/50 hover:bg-black/80 backdrop-blur-md rounded-full text-white/70 hover:text-white transition-all duration-300"
+                    aria-label="Close event details"
+                    className="absolute top-4 right-4 z-20 min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 bg-black/60 hover:bg-black/80 rounded-full text-slate-200 hover:text-white transition-all duration-300 cursor-pointer"
                 >
                     <X className="w-5 h-5" />
                 </button>
 
                 {/* Hero Image Header */}
-                <div className="relative w-full h-64 sm:h-80 shrink-0">
-                    <img
-                        src={event.image_url || `https://picsum.photos/seed/${event.id}/1200/600`}
-                        alt={event.title}
-                        className="w-full h-full object-cover"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#0B0F19] via-[#0B0F19]/40 to-transparent" />
+                {(() => {
+                    const theme = getEventTheme(event.category);
+                    const hasCustomImage = Boolean(event.image_url && !event.image_url.includes('picsum.photos'));
+                    return (
+                        <div className="relative w-full h-64 sm:h-80 shrink-0 overflow-hidden" style={{ background: theme.gradient }}>
+                            {hasCustomImage ? (
+                                <img
+                                    src={event.image_url}
+                                    alt={event.title}
+                                    loading="lazy"
+                                    decoding="async"
+                                    className="w-full h-full object-cover"
+                                />
+                            ) : (
+                                <>
+                                    <div className="absolute inset-0" style={{ background: theme.patternBg }} />
+                                    <div className="absolute inset-0 bg-festival-grid opacity-35" />
+                                </>
+                            )}
+                            <div className="absolute inset-0 bg-gradient-to-t from-card via-card/40 to-transparent" />
 
-                    {/* Tags over image */}
-                    <div className="absolute bottom-6 left-6 flex flex-wrap gap-2">
-                        <span className="px-3 py-1 bg-white/10 backdrop-blur-md border border-white/20 rounded-full text-xs font-medium text-white shadow-sm flex items-center gap-1.5">
-                            <Tag className="w-3.5 h-3.5" /> {event.category}
-                        </span>
-                        <span className="px-3 py-1 bg-white/10 backdrop-blur-md border border-white/20 rounded-full text-xs font-medium text-white shadow-sm flex items-center gap-1.5">
-                            <Building className="w-3.5 h-3.5" /> Dept: {event.department}
-                        </span>
-                        {!!event.is_team_event && (
-                            <span className="px-3 py-1 bg-indigo-500/20 backdrop-blur-md border border-indigo-500/30 rounded-full text-xs font-semibold text-indigo-300 shadow-sm flex items-center gap-1.5">
-                                <Users className="w-3.5 h-3.5" /> Team Event (Max {event.max_team_size})
-                            </span>
-                        )}
-                    </div>
-                </div>
+                            {/* Tags over image */}
+                            <div className="absolute bottom-6 left-6 right-6 flex flex-wrap gap-2">
+                                <span className="px-3 py-1 bg-background/80 border border-white/20 rounded-full text-xs font-medium text-white shadow-sm flex items-center gap-1.5">
+                                    <Tag className="w-3.5 h-3.5" /> {event.category}
+                                </span>
+                                <span className="px-3 py-1 bg-background/80 border border-white/20 rounded-full text-xs font-medium text-white shadow-sm flex items-center gap-1.5">
+                                    <Building className="w-3.5 h-3.5" /> Dept: {event.department}
+                                </span>
+                                {!!event.is_team_event && (
+                                    <span className="px-3 py-1 bg-rose-500/20 border border-rose-400/30 rounded-full text-xs font-semibold text-rose-200 shadow-sm flex items-center gap-1.5">
+                                        <Users className="w-3.5 h-3.5" /> Team Event (Max {event.max_team_size})
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+                    );
+                })()}
 
                 {/* Content Area */}
-                <div className="flex-1 overflow-y-auto px-6 py-8 sm:px-10 custom-scrollbar">
+                <div className="px-6 py-8 sm:px-10">
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
 
                         {/* Left Column: Details */}
                         <div className="lg:col-span-2 space-y-8">
                             <div>
                                 <h2 className="text-3xl sm:text-4xl font-bold text-white tracking-tight mb-4">{event.title}</h2>
-                                <div className="flex flex-col sm:flex-row sm:items-center gap-4 text-white/70 text-sm">
+                                <div className="flex flex-col sm:flex-row sm:items-center gap-4 text-slate-300 text-sm">
                                     <div className="flex items-center gap-2">
-                                        <CalendarDays className="w-4 h-4 text-indigo-400" />
+                                        <CalendarDays className="w-4 h-4 text-amber-400" />
                                         {formattedDate}
                                     </div>
                                     <div className="hidden sm:block text-white/20">•</div>
                                     <div className="flex items-center gap-2">
-                                        <Clock className="w-4 h-4 text-indigo-400" />
+                                        <Clock className="w-4 h-4 text-amber-400" />
                                         {formattedTime}
                                     </div>
                                     <div className="hidden sm:block text-white/20">•</div>
                                     <div className="flex items-center gap-2">
-                                        <MapPin className="w-4 h-4 text-indigo-400" />
+                                        <MapPin className="w-4 h-4 text-rose-400" />
                                         {event.location}
                                     </div>
                                 </div>
@@ -221,10 +220,10 @@ export function EventDetailsModal({
                             {/* Description / Rules */}
                             <div className="space-y-4">
                                 <h3 className="text-lg font-semibold text-white flex items-center gap-2">
-                                    <ShieldCheck className="w-5 h-5 text-indigo-400" />
+                                    <ShieldCheck className="w-5 h-5 text-amber-400" />
                                     About & Regulations
                                 </h3>
-                                <div className="prose prose-invert prose-indigo max-w-none text-white/70 text-sm sm:text-base leading-relaxed whitespace-pre-wrap">
+                                <div className="prose prose-invert max-w-none text-white/70 text-sm sm:text-base leading-relaxed whitespace-pre-wrap">
                                     {event.description}
                                 </div>
                             </div>
@@ -234,12 +233,12 @@ export function EventDetailsModal({
                                 <div className="space-y-6 pt-6 border-t border-white/10">
                                     <div className="flex items-center justify-between">
                                         <h3 className="text-lg font-semibold text-white flex items-center gap-2">
-                                            <MessageSquare className="w-5 h-5 text-indigo-400" />
+                                            <MessageSquare className="w-5 h-5 text-amber-400" />
                                             Attendee Reviews
                                         </h3>
                                         {averageRating && (
-                                            <div className="flex items-center gap-1.5 bg-indigo-500/10 border border-indigo-500/20 rounded-full px-3 py-1 text-xs font-semibold text-indigo-300 shadow-sm">
-                                                <Star className="w-3.5 h-3.5 fill-indigo-400 text-indigo-400" />
+                                            <div className="flex items-center gap-1.5 bg-amber-500/10 border border-amber-500/20 rounded-full px-3 py-1 text-xs font-semibold text-amber-300 shadow-sm">
+                                                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
                                                 {averageRating} Rating
                                             </div>
                                         )}
@@ -248,11 +247,22 @@ export function EventDetailsModal({
                                     {/* Reviews List */}
                                     {isLoadingFeedbacks ? (
                                         <div className="flex items-center justify-center py-8">
-                                            <div className="w-6 h-6 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+                                            <div className="w-6 h-6 border-2 border-amber-400 border-t-transparent rounded-full animate-spin" />
+                                        </div>
+                                    ) : feedbackError ? (
+                                        <div role="alert" className="bg-rose-500/10 border border-rose-500/20 rounded-2xl p-6 text-center space-y-3">
+                                            <p className="text-rose-200 text-sm">Could not load attendee reviews.</p>
+                                            <button
+                                                type="button"
+                                                onClick={() => event?.id && loadFeedbacks(event.id)}
+                                                className="min-h-[44px] inline-flex items-center justify-center rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-semibold text-white hover:bg-white/10 cursor-pointer"
+                                            >
+                                                Retry
+                                            </button>
                                         </div>
                                     ) : feedbacks.length === 0 ? (
                                         <div className="bg-white/[0.02] border border-white/[0.04] rounded-2xl p-6 text-center">
-                                            <p className="text-white/40 text-sm">No reviews yet. Share what you like about this event below!</p>
+                                            <p className="text-slate-400 text-sm">No reviews yet. Share what you like about this event below!</p>
                                         </div>
                                     ) : (
                                         <div className="grid grid-cols-1 gap-4 max-h-[300px] overflow-y-auto pr-2 custom-scrollbar">
@@ -263,7 +273,7 @@ export function EventDetailsModal({
                                                 >
                                                     <div className="flex items-start justify-between gap-4 mb-2">
                                                         <div className="flex items-center gap-3">
-                                                            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-indigo-500/20 to-purple-500/20 border border-indigo-500/30 flex items-center justify-center text-indigo-300 text-xs font-bold shadow-sm">
+                                                            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-rose-500/20 to-amber-500/20 border border-rose-500/30 flex items-center justify-center text-amber-300 text-xs font-bold shadow-sm">
                                                                 {fb.user_name?.charAt(0).toUpperCase()}
                                                             </div>
                                                             <div>
@@ -271,14 +281,15 @@ export function EventDetailsModal({
                                                                 <div className="text-xs text-white/50">{fb.user_department || 'General'}</div>
                                                             </div>
                                                         </div>
-                                                        <div className="flex items-center gap-0.5">
+                                                        <div className="flex items-center gap-0.5" aria-label={`Rated ${fb.rating} out of 5 stars`}>
                                                             {[1, 2, 3, 4, 5].map((s) => (
                                                                 <Star
                                                                     key={s}
+                                                                    aria-hidden="true"
                                                                     className={cn(
                                                                         "w-3.5 h-3.5",
                                                                         s <= fb.rating
-                                                                            ? "fill-indigo-400 text-indigo-400"
+                                                                            ? "fill-amber-400 text-amber-400"
                                                                             : "text-white/20"
                                                                     )}
                                                                 />
@@ -286,7 +297,7 @@ export function EventDetailsModal({
                                                         </div>
                                                     </div>
                                                     <p className="text-white/80 text-sm pl-1 leading-relaxed whitespace-pre-wrap">{fb.comment}</p>
-                                                    <div className="text-[10px] text-white/30 text-right mt-2">
+                                                    <div className="text-[10px] text-slate-400 text-right mt-2">
                                                         {new Date(fb.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                                                     </div>
                                                 </div>
@@ -297,7 +308,7 @@ export function EventDetailsModal({
                                     {/* Add Feedback Form */}
                                     {!isAdmin && currentUser && (
                                         <div className="bg-white/[0.02] border border-white/[0.06] rounded-2xl p-5 relative overflow-hidden">
-                                            <div className="absolute top-0 right-0 w-24 h-24 bg-indigo-500/5 blur-2xl rounded-full" />
+                                            <div className="absolute top-0 right-0 w-24 h-24 bg-amber-500/5 blur-2xl rounded-full" />
                                             
                                             <h4 className="text-sm font-semibold text-white mb-3 flex items-center gap-1.5">
                                                 Share Your Feedback
@@ -305,7 +316,7 @@ export function EventDetailsModal({
 
                                             {!isRegistered ? (
                                                 <div className="bg-white/[0.02] border border-white/5 rounded-xl p-4 text-center">
-                                                    <p className="text-white/45 text-xs font-medium">Only registered attendees can submit a review for this event.</p>
+                                                    <p className="text-slate-400 text-xs font-medium">Only registered attendees can submit a review for this event.</p>
                                                 </div>
                                             ) : hasAlreadyReviewed ? (
                                                 <div className="flex items-center gap-2 text-emerald-400 text-xs bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-3">
@@ -316,21 +327,24 @@ export function EventDetailsModal({
                                                 <form onSubmit={handleFeedbackSubmit} className="space-y-4">
                                                     {/* Star rating picker */}
                                                     <div className="flex items-center gap-3">
-                                                        <span className="text-xs text-white/50">Your Rating:</span>
-                                                        <div className="flex items-center gap-1">
+                                                        <span className="text-xs text-slate-300">Your Rating:</span>
+                                                        <div className="flex items-center gap-1" role="group" aria-label="Event rating">
                                                             {[1, 2, 3, 4, 5].map((s) => (
                                                                 <button
                                                                     key={s}
                                                                     type="button"
                                                                     onClick={() => setRating(s)}
-                                                                    className="p-0.5 hover:scale-110 active:scale-95 transition-all duration-200"
+                                                                    aria-label={`Rate ${s} out of 5 stars`}
+                                                                    aria-pressed={s <= rating}
+                                                                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 hover:scale-110 active:scale-95 transition-all duration-200 cursor-pointer rounded-lg"
                                                                 >
                                                                     <Star
+                                                                        aria-hidden="true"
                                                                         className={cn(
                                                                             "w-5 h-5 transition-colors",
                                                                             s <= rating
-                                                                                ? "fill-indigo-400 text-indigo-400"
-                                                                                : "text-white/20 hover:text-indigo-400/50"
+                                                                                ? "fill-amber-400 text-amber-400"
+                                                                                : "text-slate-500 hover:text-amber-400/70"
                                                                         )}
                                                                     />
                                                                 </button>
@@ -340,19 +354,23 @@ export function EventDetailsModal({
 
                                                     {/* Text comment field */}
                                                     <div className="relative">
+                                                        <label htmlFor="event-detail-review" className="sr-only">
+                                                            Your review
+                                                        </label>
                                                         <textarea
+                                                            id="event-detail-review"
                                                             value={comment}
                                                             onChange={(e) => setComment(e.target.value)}
                                                             placeholder="What did you like about this event? Share your thoughts..."
                                                             rows={3}
                                                             required
                                                             maxLength={500}
-                                                            className="w-full bg-[#0E1322]/50 border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-white/30 focus:outline-none focus:border-indigo-500/50 transition-all duration-300 resize-none"
+                                                            className="w-full bg-background/60 border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-slate-400 focus:border-amber-400/60 transition-all duration-300 resize-none"
                                                         />
                                                     </div>
 
                                                     {errorMessage && (
-                                                        <div className="text-red-400 text-xs font-medium">
+                                                        <div role="alert" className="text-red-400 text-xs font-medium">
                                                             {errorMessage}
                                                         </div>
                                                     )}
@@ -367,7 +385,7 @@ export function EventDetailsModal({
                                                         <Button
                                                             type="submit"
                                                             disabled={submitting || !comment.trim()}
-                                                            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 hover:shadow-[0_0_15px_rgba(99,102,241,0.3)] transition-all duration-300"
+                                                            className="min-h-[44px] px-4 py-2 bg-gradient-to-r from-rose-500 to-amber-500 text-white text-xs font-semibold flex items-center gap-1.5 hover:opacity-95 transition-all duration-300"
                                                         >
                                                             {submitting ? (
                                                                 <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -391,19 +409,19 @@ export function EventDetailsModal({
                         <div className="space-y-6">
                             {/* Registration Card */}
                             <div className="bg-white/5 border border-white/10 rounded-2xl p-6 relative overflow-hidden">
-                                <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 blur-3xl rounded-full" />
+                                <div className="absolute top-0 right-0 w-32 h-32 bg-rose-500/10 blur-3xl rounded-full" />
 
                                 <h3 className="text-white font-semibold mb-4">Registration Status</h3>
 
                                 <div className="flex items-center gap-3 mb-6">
                                     <div className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center">
-                                        <Users className="w-5 h-5 text-indigo-400" />
+                                        <Users className="w-5 h-5 text-amber-400" />
                                     </div>
                                     <div>
                                         <div className="text-2xl font-bold text-white tracking-tight">
-                                            {event.registered_count} <span className="text-sm font-normal text-white/50">/ {event.capacity}</span>
+                                            {event.registered_count} <span className="text-sm font-normal text-slate-400">/ {event.capacity}</span>
                                         </div>
-                                        <div className="text-xs text-white/50">Spots Filled</div>
+                                        <div className="text-xs text-slate-400">Spots Filled</div>
                                     </div>
                                 </div>
 
@@ -412,7 +430,7 @@ export function EventDetailsModal({
                                     <div
                                         className={cn(
                                             "h-full rounded-full transition-all duration-1000 ease-out",
-                                            (event.registered_count / event.capacity) > 0.9 ? "bg-red-500" : "bg-indigo-500"
+                                            (event.registered_count / event.capacity) > 0.9 ? "bg-red-500" : "bg-gradient-to-r from-rose-500 to-amber-400"
                                         )}
                                         style={{ width: `${Math.min(100, (event.registered_count / event.capacity) * 100)}%` }}
                                     />
@@ -421,6 +439,7 @@ export function EventDetailsModal({
                                 {/* Action Button */}
                                 {!isAdmin ? (
                                     <Button
+                                        type="button"
                                         onClick={() => {
                                             if (!hasEventEnded) setShowConfirm(true);
                                         }}
@@ -428,12 +447,12 @@ export function EventDetailsModal({
                                         className={cn(
                                             "w-full py-6 text-base font-semibold transition-all duration-300",
                                             hasEventEnded
-                                                ? "bg-indigo-500/10 text-indigo-300/70 border border-indigo-500/20 cursor-not-allowed"
+                                                ? "bg-white/5 text-slate-400 border border-white/10 cursor-not-allowed"
                                                 : isRegistered
                                                     ? "bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 hover:shadow-[0_0_20px_rgba(239,68,68,0.2)]"
                                                     : isSoldOut
-                                                        ? "bg-white/5 text-white/30 cursor-not-allowed"
-                                                        : "bg-indigo-600 hover:bg-indigo-500 text-white hover:shadow-[0_0_20px_rgba(99,102,241,0.4)]"
+                                                        ? "bg-white/5 text-slate-400 cursor-not-allowed"
+                                                        : "bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-lg shadow-rose-500/25 hover:opacity-95"
                                         )}
                                     >
                                         {hasEventEnded ? "Event Ended" : isRegistered ? "Leave Event" : isSoldOut ? "Sold Out" : "Register Now"}
@@ -447,7 +466,7 @@ export function EventDetailsModal({
                         </div>
                     </div>
                 </div>
-            </div>
+            </Modal>
 
             {/* Confirmation Modal */}
             {showConfirm && (
@@ -464,7 +483,6 @@ export function EventDetailsModal({
                     onCancel={() => setShowConfirm(false)}
                 />
             )}
-        </div>,
-        document.body
+        </>
     );
 }

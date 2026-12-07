@@ -136,3 +136,5 @@ public/uploads/
 
 # AI Coding Assistant files
 .gemini/
+.impeccable
+PRODUCT.md

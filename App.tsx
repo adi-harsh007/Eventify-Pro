@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
+import { AlertCircle, X } from 'lucide-react';
 import { User, EventItem, Registration, ViewState } from './types';
 import { apiGetEvents, apiGetRegistrations, apiJoinEvent, apiLeaveEvent, apiGetMe } from './apiService';
 import LandingHero from './components/LandingHero';
@@ -17,7 +18,7 @@ const CreateEventModal = lazy(() => import('./components/CreateEventModal'));
 const Chatbot = lazy(() => import('./components/Chatbot'));
 
 const RouteFallback = () => (
-  <div className="min-h-[60vh] flex items-center justify-center bg-[#07090F]">
+  <div className="min-h-[60vh] flex items-center justify-center bg-background">
     <div className="h-9 w-9 rounded-full border-2 border-amber-400/30 border-t-amber-400 animate-spin" />
   </div>
 );
@@ -39,9 +40,21 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingEvent, setEditingEvent] = useState<EventItem | null>(null);
+  const [appError, setAppError] = useState<string | null>(null);
+  const [chatbotReady, setChatbotReady] = useState(false);
 
   const navigate = useNavigate();
   const location = useLocation();
+
+  useEffect(() => {
+    if (location.pathname === '/login') return;
+    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+      const id = (window as any).requestIdleCallback(() => setChatbotReady(true), { timeout: 1500 });
+      return () => (window as any).cancelIdleCallback(id);
+    }
+    const timer = setTimeout(() => setChatbotReady(true), 1200);
+    return () => clearTimeout(timer);
+  }, [location.pathname]);
 
   // ── Auth ─────────────────────────────────────────
   const handleLogin = (user: User, tkn: string) => {
@@ -54,9 +67,17 @@ function App() {
   const handleLogout = () => {
     setCurrentUser(null);
     setToken(null);
+    setCurrentView(ViewState.EXPLORE);
     localStorage.removeItem('token');
     localStorage.removeItem('user');
+    localStorage.removeItem('currentView');
   };
+
+  useEffect(() => {
+    if (currentUser && !currentUser.isAdmin && currentView === ViewState.ADMIN) {
+      setCurrentView(ViewState.EXPLORE);
+    }
+  }, [currentUser, currentView]);
 
   // Restore session on mount
   useEffect(() => {
@@ -91,8 +112,10 @@ function App() {
       }
 
       setEvents(allEvents);
-    } catch (err) {
+      setAppError(null);
+    } catch (err: any) {
       console.error('Failed to fetch events:', err);
+      setAppError(err?.message || 'Failed to load events');
     }
   }, [token]);
 
@@ -101,8 +124,10 @@ function App() {
     try {
       const data = await apiGetRegistrations();
       setRegistrations(data || []);
-    } catch (err) {
+      setAppError(null);
+    } catch (err: any) {
       console.error('Failed to fetch registrations:', err);
+      setAppError(err?.message || 'Failed to load registrations');
     }
   }, [token]);
 
@@ -116,21 +141,23 @@ function App() {
   // ── Event actions ────────────────────────────────
   const handleJoinEvent = async (eventId: number, teamName?: string) => {
     try {
+      setAppError(null);
       await apiJoinEvent(eventId, teamName);
-      await fetchEvents();
+      setEvents(prev => prev.map(ev => ev.id === eventId ? { ...ev, registered_count: (ev.registered_count || 0) + 1 } : ev));
       await fetchRegistrations();
     } catch (err: any) {
-      alert(err.message || 'Failed to join event');
+      setAppError(err.message || 'Failed to join event');
     }
   };
 
   const handleLeaveEvent = async (eventId: number) => {
     try {
+      setAppError(null);
       await apiLeaveEvent(eventId);
-      await fetchEvents();
+      setEvents(prev => prev.map(ev => ev.id === eventId ? { ...ev, registered_count: Math.max(0, (ev.registered_count || 0) - 1) } : ev));
       await fetchRegistrations();
     } catch (err: any) {
-      alert(err.message || 'Failed to leave event');
+      setAppError(err.message || 'Failed to leave event');
     }
   };
 
@@ -148,7 +175,7 @@ function App() {
   // ── Loading Gate ──────────────────────────────────
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#07090F] text-white">
+      <div className="min-h-screen flex items-center justify-center bg-background text-white">
         <div className="h-11 w-11 rounded-full border-2 border-amber-400/20 border-t-amber-400 animate-spin" />
       </div>
     );
@@ -157,7 +184,13 @@ function App() {
   // ── Main App Layout ───────────────────────────────
   const renderMainApp = () => {
     return (
-      <div className="relative min-h-screen bg-[#07090F] text-foreground antialiased">
+      <div className="relative min-h-screen bg-background text-foreground antialiased">
+        <a
+          href="#auth-main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[700] focus:rounded-xl focus:bg-amber-400 focus:px-4 focus:py-2.5 focus:text-sm focus:font-bold focus:text-slate-950"
+        >
+          Skip to main content
+        </a>
         <div
           aria-hidden="true"
           className="pointer-events-none fixed inset-0 z-0"
@@ -175,11 +208,10 @@ function App() {
         />
 
         <main
+          id="auth-main-content"
           className={cn(
-            'relative z-10',
-            currentView === ViewState.EXPLORE
-              ? 'w-full p-0 overflow-hidden'
-              : 'mx-auto max-w-7xl px-4 sm:px-6 py-8'
+            'relative z-10 w-full pb-32',
+            currentView === ViewState.EXPLORE && 'p-0 pb-32 overflow-hidden'
           )}
         >
           <Suspense fallback={<RouteFallback />}>
@@ -200,6 +232,24 @@ function App() {
             )}
           </Suspense>
         </main>
+
+        {appError && (
+          <div
+            role="alert"
+            className="fixed bottom-28 sm:bottom-6 left-4 right-4 sm:right-auto sm:left-6 z-[900] sm:max-w-sm flex items-center gap-3 rounded-2xl border border-rose-500/30 bg-card/95 px-4 py-3 text-sm text-rose-200 shadow-2xl backdrop-blur-xl"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+            <span className="flex-1">{appError}</span>
+            <button
+              type="button"
+              onClick={() => setAppError(null)}
+              aria-label="Dismiss error"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         {showCreateModal && (
           <Suspense fallback={null}>
@@ -244,7 +294,7 @@ function App() {
         />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-      {location.pathname !== '/login' && (
+      {location.pathname !== '/login' && chatbotReady && (
         <Suspense fallback={null}>
           <Chatbot currentUser={currentUser} />
         </Suspense>

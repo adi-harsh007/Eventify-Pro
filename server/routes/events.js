@@ -29,7 +29,7 @@ router.get('/public', async (req, res) => {
         const pool = getDB();
         // Fetch top 5 upcoming events
         const { rows } = await pool.query(
-            'SELECT id, title, description, date, time, location, category, image_url FROM events WHERE (date + time) >= NOW() ORDER BY date ASC, time ASC LIMIT 5'
+            'SELECT id, title, description, date, time, location, category, image_url, capacity, registered_count, is_team_event, max_team_size FROM events WHERE (date + time) >= NOW() ORDER BY date ASC, time ASC LIMIT 5'
         );
         res.json({ events: rows });
     } catch (error) {

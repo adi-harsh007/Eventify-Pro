@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef, type KeyboardEvent } from 'react';
 import { motion } from 'framer-motion';
 import { Compass, Flame, Music, Ticket, Trophy, Users, Cpu } from 'lucide-react';
 
@@ -34,8 +34,23 @@ const VIBE_CHANNELS = [
 
 export default function AboutSection() {
   const [activeVibe, setActiveVibe] = useState(0);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const current = VIBE_CHANNELS[activeVibe];
   const ActiveIcon = current.icon;
+
+  const handleTabKeyDown = (e: KeyboardEvent, idx: number) => {
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      const next = (idx + 1) % VIBE_CHANNELS.length;
+      setActiveVibe(next);
+      tabRefs.current[next]?.focus();
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const prev = (idx - 1 + VIBE_CHANNELS.length) % VIBE_CHANNELS.length;
+      setActiveVibe(prev);
+      tabRefs.current[prev]?.focus();
+    }
+  };
 
   return (
     <section id="about-section" className="relative py-20 sm:py-24 px-4 sm:px-6 lg:px-8 cv-auto">
@@ -68,26 +83,33 @@ export default function AboutSection() {
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
             transition={{ duration: 0.5 }}
-            className="lg:col-span-7 relative overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-[#12192B] to-[#0B101D] p-7 sm:p-9"
+            className="lg:col-span-7 relative overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-[#12192B] to-popover p-7 sm:p-9"
           >
-            <div className="flex flex-wrap gap-2 mb-7">
+            <div role="tablist" aria-label="Campus event channels" className="flex flex-wrap gap-2 mb-7">
               {VIBE_CHANNELS.map((vibe, idx) => {
                 const Icon = vibe.icon;
                 const isSelected = idx === activeVibe;
                 return (
                   <button
                     key={vibe.id}
+                    ref={(el) => { tabRefs.current[idx] = el; }}
+                    id={`vibe-tab-${vibe.id}`}
                     type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    aria-controls={`vibe-panel-${vibe.id}`}
+                    tabIndex={isSelected ? 0 : -1}
                     onClick={() => setActiveVibe(idx)}
-                    className={`relative inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                      isSelected ? 'text-white' : 'text-slate-400 hover:text-white bg-white/[0.04]'
+                    onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                    className={`relative inline-flex items-center gap-2 rounded-full min-h-[44px] px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                      isSelected ? 'text-slate-950 font-bold' : 'text-slate-400 hover:text-white bg-white/[0.04]'
                     }`}
                   >
                     {isSelected && (
                       <motion.span
                         layoutId="aboutVibePill"
                         transition={{ type: 'spring', stiffness: 360, damping: 28 }}
-                        className={`absolute inset-0 rounded-full bg-gradient-to-r ${vibe.accent} opacity-90`}
+                        className={`absolute inset-0 rounded-full bg-gradient-to-r ${vibe.accent} opacity-95`}
                       />
                     )}
                     <Icon className="relative z-10 w-3.5 h-3.5" />
@@ -97,7 +119,13 @@ export default function AboutSection() {
               })}
             </div>
 
-            <div className="space-y-4">
+            <div
+              role="tabpanel"
+              tabIndex={0}
+              id={`vibe-panel-${current.id}`}
+              aria-labelledby={`vibe-tab-${current.id}`}
+              className="space-y-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 rounded-xl"
+            >
               <div className="flex items-center gap-3">
                 <div className={`flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br ${current.accent} text-slate-950 shadow-lg`}>
                   <ActiveIcon className="w-5 h-5" />
@@ -109,16 +137,9 @@ export default function AboutSection() {
               <p className="text-slate-300/80 text-base leading-relaxed max-w-xl">
                 {current.detail}
               </p>
-              <div className="flex flex-wrap gap-2 pt-2">
-                {current.tags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200"
-                  >
-                    {tag}
-                  </span>
-                ))}
-              </div>
+              <p className="text-xs font-mono-num text-slate-400 pt-2">
+                {current.tags.join(' · ')}
+              </p>
             </div>
           </motion.div>
 
@@ -129,7 +150,7 @@ export default function AboutSection() {
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ duration: 0.5, delay: 0.08 }}
-              className="relative overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-rose-500/15 via-[#131727] to-[#0B101D] p-7"
+              className="relative overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-rose-500/15 via-[#131727] to-popover p-7"
             >
               <div className="flex items-start justify-between gap-4">
                 <div>
@@ -154,7 +175,7 @@ export default function AboutSection() {
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ duration: 0.5, delay: 0.14 }}
-              className="relative overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-cyan-500/15 via-[#131727] to-[#0B101D] p-7"
+              className="relative overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-cyan-500/15 via-[#131727] to-popover p-7"
             >
               <div className="flex items-start justify-between gap-4">
                 <div>
@@ -173,9 +194,12 @@ export default function AboutSection() {
                 </div>
               </div>
               <div className="mt-4 inline-flex items-center gap-2 text-xs font-mono-num text-emerald-300">
-                <Ticket className="w-3.5 h-3.5" />
-                <span>8 Campus Departments · Calendar View · EventBot Guide</span>
+                <Ticket className="w-3.5 h-3.5 shrink-0" />
+                <span>Campus Departments · Calendar View · EventBot Guide</span>
               </div>
+              <p className="mt-2.5 text-xs text-slate-400">
+                For club organizers: manage live rosters, Mega Event lineups &amp; AI event copy.
+              </p>
             </motion.div>
           </div>
         </div>

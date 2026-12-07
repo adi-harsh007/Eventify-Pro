@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { User, ViewState } from '../types';
 import { Sparkles, Compass, Ticket, ShieldCheck, LogOut, Menu, X } from 'lucide-react';
@@ -13,6 +13,23 @@ interface NavbarProps {
 
 const Navbar: React.FC<NavbarProps> = ({ user, currentView, onViewChange, onLogout }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const menuBtnRef = useRef<HTMLButtonElement>(null);
+
+  const closeMobileMenu = () => {
+    setMobileMenuOpen(false);
+    menuBtnRef.current?.focus();
+  };
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeMobileMenu();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileMenuOpen]);
 
   if (!user) return null;
 
@@ -34,10 +51,11 @@ const Navbar: React.FC<NavbarProps> = ({ user, currentView, onViewChange, onLogo
     : 'U';
 
   return (
-    <nav className="sticky top-0 z-50 w-full border-b border-white/[0.07] bg-[#07090F]/85 backdrop-blur-xl">
+    <nav className="sticky top-0 z-50 w-full border-b border-white/[0.07] bg-background/85 backdrop-blur-xl">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
         {/* Logo */}
         <button
+          type="button"
           onClick={() => onViewChange(ViewState.EXPLORE)}
           className="flex items-center gap-2.5 transition-opacity hover:opacity-85 cursor-pointer"
         >
@@ -56,9 +74,11 @@ const Navbar: React.FC<NavbarProps> = ({ user, currentView, onViewChange, onLogo
             return (
               <button
                 key={view}
+                type="button"
+                aria-current={active ? 'page' : undefined}
                 onClick={() => onViewChange(view)}
                 className={cn(
-                  'relative flex items-center gap-2 rounded-xl px-4 py-1.5 text-sm font-semibold transition-colors cursor-pointer',
+                  'relative flex items-center gap-2 min-h-[44px] rounded-xl px-4 py-2 text-sm font-semibold transition-colors cursor-pointer',
                   active ? 'text-white' : 'text-slate-400 hover:text-white'
                 )}
               >
@@ -97,17 +117,24 @@ const Navbar: React.FC<NavbarProps> = ({ user, currentView, onViewChange, onLogo
             </div>
 
             <button
+              type="button"
               onClick={onLogout}
               title="Logout"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-400 transition-colors hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-300 cursor-pointer"
+              aria-label="Log out"
+              className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-400 transition-colors hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-300 cursor-pointer"
             >
-              <LogOut size={15} />
+              <LogOut size={16} />
             </button>
           </div>
 
           <button
+            ref={menuBtnRef}
+            type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-300 md:hidden cursor-pointer"
+            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={mobileMenuOpen}
+            aria-controls="auth-mobile-nav"
+            className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-300 md:hidden cursor-pointer"
           >
             {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
           </button>
@@ -118,17 +145,20 @@ const Navbar: React.FC<NavbarProps> = ({ user, currentView, onViewChange, onLogo
       <AnimatePresence>
         {mobileMenuOpen && (
           <motion.div
+            id="auth-mobile-nav"
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.2 }}
-            className="border-t border-white/10 bg-[#07090F]/95 px-4 py-3 md:hidden"
+            className="border-t border-white/10 bg-background/95 px-4 py-3 md:hidden"
           >
             <div className="flex flex-col gap-1">
               {navItems.map(({ label, view, icon: Icon }) => (
                 <button
                   key={view}
-                  onClick={() => { onViewChange(view); setMobileMenuOpen(false); }}
+                  type="button"
+                  aria-current={currentView === view ? 'page' : undefined}
+                  onClick={() => { onViewChange(view); closeMobileMenu(); }}
                   className={cn(
                     'flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold transition-colors',
                     currentView === view ? 'bg-white/10 text-white' : 'text-slate-400 hover:bg-white/5 hover:text-white'
@@ -140,7 +170,8 @@ const Navbar: React.FC<NavbarProps> = ({ user, currentView, onViewChange, onLogo
               ))}
               <div className="mt-2 border-t border-white/10 pt-2">
                 <button
-                  onClick={onLogout}
+                  type="button"
+                  onClick={() => { closeMobileMenu(); onLogout(); }}
                   className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold text-rose-300/80 hover:bg-rose-500/10"
                 >
                   <LogOut size={15} />

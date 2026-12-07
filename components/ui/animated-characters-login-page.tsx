@@ -1,5 +1,3 @@
-"use client";
-
 import React, { useState, useEffect, useRef } from "react";
 import { Loader2, ArrowRight } from "lucide-react";
 
@@ -27,17 +25,27 @@ const FlickeringGrid = () => {
 
         let animationFrameId: number;
         const dots: { baseX: number; currentX: number; baseY: number; opacity: number; speed: number; maxOpacity: number; entranceSpeed: number }[] = [];
-        const gap = 16; // Distance between dots
-        const size = 3.0; // Increased dot size (square) for more volume
+        const gap = 36; // Distance between dots
+        const size = 3.0;
+        const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
         let mouseX = window.innerWidth / 2;
         let mouseY = window.innerHeight / 2;
         let isMouseMoving = false;
+        let rafPending = false;
+
+        const scheduleFrame = () => {
+            if (!rafPending && !prefersReducedMotion && !document.hidden) {
+                rafPending = true;
+                animationFrameId = requestAnimationFrame(draw);
+            }
+        };
 
         const handleMouseMove = (e: MouseEvent) => {
             mouseX = e.clientX;
             mouseY = e.clientY;
             isMouseMoving = true;
+            scheduleFrame();
         };
 
         const handleMouseLeave = () => {
@@ -49,12 +57,12 @@ const FlickeringGrid = () => {
 
         const resize = () => {
             // Setup canvas for high DPI displays to prevent blurriness
-            const dpr = window.devicePixelRatio || 1;
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
             canvas.width = window.innerWidth * dpr;
             canvas.height = window.innerHeight * dpr;
             canvas.style.width = `${window.innerWidth}px`;
             canvas.style.height = `${window.innerHeight}px`;
-            ctx.scale(dpr, dpr);
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             initDots();
         };
 
@@ -83,6 +91,7 @@ const FlickeringGrid = () => {
         };
 
         const draw = () => {
+            rafPending = false;
             ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
             ctx.fillStyle = "#ffffff";
 
@@ -93,6 +102,7 @@ const FlickeringGrid = () => {
             const targetOffsetX = isMouseMoving ? (mouseX - centerX) * 0.05 : 0;
             const targetOffsetY = isMouseMoving ? (mouseY - centerY) * 0.05 : 0;
 
+            let anyEntering = false;
             for (const dot of dots) {
                 dot.opacity += dot.speed;
                 // Reverse direction when hitting limits
@@ -107,6 +117,7 @@ const FlickeringGrid = () => {
                 // Entrance flow animation
                 dot.currentX += (dot.baseX - dot.currentX) * dot.entranceSpeed;
                 const isEntering = Math.abs(dot.baseX - dot.currentX) > 5;
+                if (isEntering) anyEntering = true;
 
                 const x = dot.currentX - targetOffsetX;
                 const y = dot.baseY - targetOffsetY;
@@ -142,15 +153,25 @@ const FlickeringGrid = () => {
                 ctx.globalAlpha = renderOpacity;
                 ctx.fillRect(renderX, renderY, size, size);
             }
-            animationFrameId = requestAnimationFrame(draw);
+            if (!prefersReducedMotion && !document.hidden && (anyEntering || isMouseMoving)) {
+                scheduleFrame();
+            }
+        };
+
+        const handleVisibilityChange = () => {
+            if (!document.hidden && !prefersReducedMotion) {
+                scheduleFrame();
+            }
         };
 
         window.addEventListener("resize", resize);
+        document.addEventListener("visibilitychange", handleVisibilityChange);
         resize();
         draw();
 
         return () => {
             window.removeEventListener("resize", resize);
+            document.removeEventListener("visibilitychange", handleVisibilityChange);
             window.removeEventListener("mousemove", handleMouseMove);
             document.body.removeEventListener("mouseleave", handleMouseLeave);
             cancelAnimationFrame(animationFrameId);
@@ -161,10 +182,14 @@ const FlickeringGrid = () => {
         <div className="absolute inset-0 z-0 h-full w-full bg-background overflow-hidden">
             <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />
             {/* Soft radial glow in the center */}
-            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[80vw] h-[80vw] max-w-[800px] max-h-[800px] rounded-full bg-white/5 blur-[120px] pointer-events-none" />
+            <div
+                aria-hidden="true"
+                className="absolute inset-0 pointer-events-none"
+                style={{ background: 'radial-gradient(circle 420px at 50% 50%, rgba(255,255,255,0.06) 0%, transparent 70%)' }}
+            />
             {/* Gradients to fade out edges like the original image */}
             <div className="absolute inset-0 bg-gradient-to-t from-background via-transparent to-background pointer-events-none" />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#030303] via-transparent to-[#030303] pointer-events-none" />
+            <div className="absolute inset-0 bg-gradient-to-r from-background via-transparent to-background pointer-events-none" />
         </div>
     );
 };
@@ -191,14 +216,16 @@ function AnimatedLoginPage({ onLogin, onNavigateHome }: AnimatedLoginPageProps) 
         onError: () => {
             setError('Google Sign-In Failed. Please try again.');
             setIsLoading(false);
-        }
+        },
+        onNonOAuthError: () => {
+            setIsLoading(false);
+        },
     });
 
     const handleGoogleLogin = () => {
         setError('');
         setIsLoading(true);
         loginWithGoogle();
-        setTimeout(() => setIsLoading(false), 2000);
     };
 
     return (
@@ -210,15 +237,19 @@ function AnimatedLoginPage({ onLogin, onNavigateHome }: AnimatedLoginPageProps) 
                 initial={{ y: -50, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 transition={{ duration: 0.6, ease: "easeOut" }}
-                className="absolute top-8 left-1/2 -translate-x-1/2 flex items-center gap-4 px-2 py-2 border border-white/10 rounded-full bg-[#0a0a0a]/80 backdrop-blur-xl z-20 shadow-2xl"
+                className="absolute top-8 left-1/2 -translate-x-1/2 flex items-center gap-4 px-2 py-1.5 border border-white/10 rounded-full bg-card/85 backdrop-blur-xl z-20 shadow-2xl"
             >
-                <div className="flex items-center gap-2 cursor-pointer pl-4 pr-3 text-sm text-white/80 hover:text-white transition-colors" onClick={onNavigateHome}>
+                <button
+                    type="button"
+                    onClick={onNavigateHome}
+                    className="flex items-center gap-2 min-h-[44px] cursor-pointer px-4 text-sm text-slate-200 hover:text-white transition-colors rounded-full"
+                >
                     <ArrowRight className="w-4 h-4 rotate-180" />
                     <span>Go to landing page</span>
-                </div>
+                </button>
             </motion.nav>
 
-            <div className="relative z-10 w-full max-w-[360px] px-4">
+            <main className="relative z-10 w-full max-w-[360px] px-4">
                 <AnimatePresence mode="wait">
                     <motion.div
                         key="login"
@@ -243,13 +274,13 @@ function AnimatedLoginPage({ onLogin, onNavigateHome }: AnimatedLoginPageProps) 
                             type="button"
                             onClick={handleGoogleLogin}
                             disabled={isLoading}
-                            className="w-full h-[46px] flex items-center justify-center gap-3 bg-[#0a0a0a] border border-white/10 rounded-full text-white/90 font-medium hover:bg-white/5 hover:border-white/20 transition-all group"
+                            className="w-full h-[46px] flex items-center justify-center gap-3 bg-card border border-white/15 rounded-full text-slate-100 font-medium hover:bg-white/[0.08] hover:border-white/25 transition-all group cursor-pointer"
                         >
                             {isLoading ? (
                                 <Loader2 className="w-5 h-5 animate-spin" />
                             ) : (
                                 <>
-                                    <svg className="w-4 h-4 opacity-80 group-hover:opacity-100 transition-opacity" viewBox="0 0 24 24">
+                                    <svg aria-hidden="true" className="w-4 h-4 opacity-80 group-hover:opacity-100 transition-opacity" viewBox="0 0 24 24">
                                         <path fill="currentColor" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" />
                                         <path fill="currentColor" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
                                         <path fill="currentColor" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
@@ -261,26 +292,25 @@ function AnimatedLoginPage({ onLogin, onNavigateHome }: AnimatedLoginPageProps) 
                         </button>
 
                         {error && (
-                            <motion.div initial={{ opacity: 0, y: -5 }} animate={{ opacity: 1, y: 0 }} className="text-[13px] text-red-400/90 text-center px-4 mt-4">{error}</motion.div>
+                            <motion.div role="alert" initial={{ opacity: 0, y: -5 }} animate={{ opacity: 1, y: 0 }} className="text-[13px] text-red-400 text-center px-4 mt-4">{error}</motion.div>
                         )}
 
                         <div className="mt-12 text-center">
-                            <p className="text-[12px] text-white/30 leading-relaxed max-w-[320px] mx-auto">
-                                By signing in, you agree to the <span className="underline decoration-white/20 hover:text-white/60 cursor-pointer">Terms of Service</span> and <span className="underline decoration-white/20 hover:text-white/60 cursor-pointer">Privacy Policy</span>.
+                            <p className="text-xs text-slate-400 leading-relaxed max-w-[320px] mx-auto">
+                                By signing in, you agree to the Eventify Pro Terms of Service and Privacy Policy.
                             </p>
                         </div>
 
                         <div className="mt-16 text-center">
-                            <p className="text-sm font-medium italic text-white/40 max-w-[280px] mx-auto">
+                            <p className="text-sm font-medium italic text-slate-400 max-w-[280px] mx-auto">
                                 "Ideas are easy. Implementation is hard. Gather your people and make it happen."
                             </p>
                         </div>
                     </motion.div>
                 </AnimatePresence>
-            </div>
+            </main>
         </div>
     );
 }
 
 export { AnimatedLoginPage };
-export const Component = AnimatedLoginPage;

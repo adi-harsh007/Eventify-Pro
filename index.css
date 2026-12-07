@@ -1,27 +1,25 @@
 @import "tailwindcss";
 
-/* ── Theme Tokens ─────────────────────────────────────── */
-:root {
-  --background: 224 36% 4.5%;
-  --foreground: 210 40% 98%;
-  --card: 222 33% 10%;
-  --card-foreground: 210 40% 98%;
-  --popover: 222 36% 8%;
-  --popover-foreground: 210 40% 98%;
-  --primary: 217 91% 60%;
-  --primary-foreground: 210 40% 98%;
-  --secondary: 263 85% 65%;
-  --secondary-foreground: 210 40% 98%;
-  --muted: 222 30% 13%;
-  --muted-foreground: 215 20% 65%;
-  --accent: 222 30% 14%;
-  --accent-foreground: 210 40% 98%;
-  --destructive: 0 72% 51%;
-  --destructive-foreground: 210 40% 98%;
-  --border: 220 20% 18%;
-  --input: 220 20% 18%;
-  --ring: 217 91% 60%;
-  --radius: 1.25rem;
+@theme inline {
+  --color-background: #07090F;
+  --color-foreground: #F8FAFC;
+  --color-card: #0E1424;
+  --color-card-foreground: #F8FAFC;
+  --color-popover: #0B101D;
+  --color-popover-foreground: #F8FAFC;
+  --color-primary: #F43F5E;
+  --color-primary-foreground: #FFFFFF;
+  --color-secondary: #1E293B;
+  --color-secondary-foreground: #F8FAFC;
+  --color-muted: #161F33;
+  --color-muted-foreground: #94A3B8;
+  --color-accent: #1E293B;
+  --color-accent-foreground: #F8FAFC;
+  --color-destructive: #EF4444;
+  --color-destructive-foreground: #FFFFFF;
+  --color-border: rgba(255, 255, 255, 0.12);
+  --color-input: rgba(255, 255, 255, 0.14);
+  --color-ring: #FBBF24;
 }
 
 /* ── Base Styles ──────────────────────────────────────── */
@@ -32,17 +30,23 @@
 }
 
 html {
-  scroll-behavior: smooth !important;
+  color-scheme: dark;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
-  background-color: #07090F;
+  background-color: var(--color-background);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth !important;
+  }
 }
 
 body {
   margin: 0;
   font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  background-color: #07090F;
+  background-color: var(--color-background);
   color: #F8FAFC;
   overflow-x: hidden;
 }
@@ -154,19 +158,21 @@ body {
 .marquee-track-left {
   display: flex;
   width: max-content;
+  padding-right: 1.25rem;
   animation: marqueeLeft 42s linear infinite;
-  will-change: transform;
 }
 
 .marquee-track-right {
   display: flex;
   width: max-content;
+  padding-right: 1.25rem;
   animation: marqueeRight 46s linear infinite;
-  will-change: transform;
 }
 
 .marquee-group:hover .marquee-track-left,
-.marquee-group:hover .marquee-track-right {
+.marquee-group:hover .marquee-track-right,
+.marquee-group:focus-within .marquee-track-left,
+.marquee-group:focus-within .marquee-track-right {
   animation-play-state: paused;
 }
 
@@ -200,8 +206,24 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .marquee-track-left,
   .marquee-track-right,
-  .animate-float-slow {
+  .animate-float-slow,
+  .animate-ping,
+  .animate-pulse,
+  .animate-bounce,
+  .animate-in,
+  .fade-in,
+  .slide-in-from-bottom-4,
+  .zoom-in-95,
+  .skeleton-shimmer::after {
     animation: none;
+  }
+
+  .marquee-group {
+    overflow-x: auto;
+  }
+
+  .marquee-clone {
+    display: none;
   }
 }
 
@@ -233,9 +255,17 @@ body {
 /* ── Focus Ring & Selection ───────────────────────────── */
 input:focus,
 textarea:focus,
-select:focus,
-button:focus-visible {
+select:focus {
   outline: none;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
 }
 
 ::selection {

@@ -103,21 +103,72 @@ export function getEventTheme(category?: string): EventVisualTheme {
   return (category && CATEGORY_THEMES[category]) || DEFAULT_THEME;
 }
 
-export function getCalendarBadgeParts(dateStr?: string): { month: string; day: string } {
-  if (!dateStr) return { month: 'TBA', day: '--' };
+export function parseLocalDate(dateStr?: string | null): Date | null {
+  if (!dateStr) return null;
   const clean = dateStr.split('T')[0];
   const parts = clean.split('-');
   if (parts.length === 3) {
-    const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-    if (!isNaN(d.getTime())) {
-      return {
-        month: d.toLocaleDateString('en-US', { month: 'short' }).toUpperCase(),
-        day: String(d.getDate()).padStart(2, '0'),
-      };
+    const y = Number(parts[0]);
+    const m = Number(parts[1]);
+    const d = Number(parts[2]);
+    if (!isNaN(y) && !isNaN(m) && !isNaN(d)) {
+      const local = new Date(y, m - 1, d);
+      if (!isNaN(local.getTime())) return local;
     }
   }
   const parsed = new Date(dateStr);
-  if (isNaN(parsed.getTime())) return { month: 'TBA', day: '--' };
+  return isNaN(parsed.getTime()) ? null : parsed;
+}
+
+export function formatTime12h(timeStr?: string | null): string {
+  if (!timeStr) return '';
+  const parts = timeStr.split(':');
+  if (parts.length < 2) return timeStr;
+  const h = parseInt(parts[0], 10);
+  const m = parseInt(parts[1], 10);
+  if (isNaN(h) || isNaN(m)) return timeStr;
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  const hour12 = h % 12 || 12;
+  return `${hour12}:${String(m).padStart(2, '0')} ${ampm}`;
+}
+
+export function getEventDateTime(dateStr?: string | null, timeStr?: string | null): Date | null {
+  if (!dateStr) return null;
+  const cleanDate = dateStr.split('T')[0];
+  let localDateStr = cleanDate;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    const d = parseLocalDate(dateStr);
+    if (!d) return null;
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    localDateStr = `${yyyy}-${mm}-${dd}`;
+  }
+
+  const [hRaw, mRaw] = (timeStr || '').split(':').map(Number);
+  const h = isNaN(hRaw) ? 0 : hRaw;
+  const m = isNaN(mRaw) ? 0 : mRaw;
+  const formattedTime = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`;
+  const combined = new Date(`${localDateStr}T${formattedTime}`);
+  return isNaN(combined.getTime()) ? null : combined;
+}
+
+export function isEventPast(dateStr?: string | null, timeStr?: string | null): boolean {
+  const dt = getEventDateTime(dateStr, timeStr);
+  return dt ? dt <= new Date() : false;
+}
+
+export function formatEventDateTime(dateStr?: string | null, timeStr?: string | null): string {
+  const d = parseLocalDate(dateStr);
+  if (!d) return `${dateStr || ''} · ${timeStr || ''}`.trim();
+  const formatted = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const timeFormatted = formatTime12h(timeStr);
+  return timeFormatted ? `${formatted} · ${timeFormatted}` : formatted;
+}
+
+export function getCalendarBadgeParts(dateStr?: string): { month: string; day: string } {
+  const parsed = parseLocalDate(dateStr);
+  if (!parsed) return { month: 'TBA', day: '--' };
   return {
     month: parsed.toLocaleDateString('en-US', { month: 'short' }).toUpperCase(),
     day: String(parsed.getDate()).padStart(2, '0'),
